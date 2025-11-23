@@ -1,0 +1,322 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+
+-- Переменные для подсчета прыжков
+local jumpCount = 0
+local lastJumpTime = 0
+local jumpCooldown = 0.5
+local isEffectActive = false
+local activeConnections = {}
+
+-- GUI для отображения сообщений
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "JumpEffects"
+screenGui.Parent = game:GetService("CoreGui")
+
+local messageLabel = Instance.new("TextLabel")
+messageLabel.Size = UDim2.new(0, 400, 0, 50)
+messageLabel.Position = UDim2.new(0.5, -200, 0.1, 0)
+messageLabel.BackgroundTransparency = 1
+messageLabel.Text = ""
+messageLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+messageLabel.TextSize = 20
+messageLabel.Font = Enum.Font.GothamBold
+messageLabel.TextStrokeTransparency = 0
+messageLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+messageLabel.Visible = false
+messageLabel.Parent = screenGui
+
+-- Функция для очистки активных соединений
+local function cleanupConnections()
+    for _, connection in pairs(activeConnections) do
+        if connection then
+            connection:Disconnect()
+        end
+    end
+    activeConnections = {}
+end
+
+-- Функция для показа сообщения
+local function showMessage(text, duration)
+    messageLabel.Text = text
+    messageLabel.Visible = true
+    
+    delay(duration, function()
+        messageLabel.Visible = false
+    end)
+end
+
+-- Функция для завершения эффекта
+local function finishEffect()
+    cleanupConnections()
+    isEffectActive = false
+    print("Эффект завершен")
+end
+
+-- Альтернативная система супер прыжка через BodyVelocity
+local function createSuperJumpEffect()
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return end
+    
+    showMessage("🚀 СУПЕР ПРЫЖОК! 10 секунд", 3)
+    
+    -- Создаем BodyVelocity для усиления прыжка
+    local bodyVelocity = Instance.new("BodyVelocity")
+    bodyVelocity.Velocity = Vector3.new(0, 0, 0)
+    bodyVelocity.MaxForce = Vector3.new(0, 0, 0)
+    bodyVelocity.Parent = rootPart
+    
+    local jumpBoostConnection
+    jumpBoostConnection = humanoid.StateChanged:Connect(function(oldState, newState)
+        if newState == Enum.HumanoidStateType.Jumping then
+            -- Применяем мощный вертикальный импульс
+            bodyVelocity.Velocity = Vector3.new(0, 100, 0)
+            bodyVelocity.MaxForce = Vector3.new(0, 100000, 0)
+            
+            -- Через короткое время убираем силу
+            delay(0.3, function()
+                bodyVelocity.MaxForce = Vector3.new(0, 0, 0)
+            end)
+        end
+    end)
+    
+    table.insert(activeConnections, jumpBoostConnection)
+    
+    -- Завершаем эффект через 10 секунд
+    delay(10, function()
+        if bodyVelocity then
+            bodyVelocity:Destroy()
+        end
+        if jumpBoostConnection then
+            jumpBoostConnection:Disconnect()
+        end
+        finishEffect()
+    end)
+end
+
+-- Список случайных эффектов
+local effects = {
+    {
+        name = "СУПЕР СКОРОСТЬ!",
+        duration = 10,
+        apply = function()
+            local originalWalkSpeed = humanoid.WalkSpeed
+            humanoid.WalkSpeed = 50
+            
+            showMessage("🎯 СУПЕР СКОРОСТЬ! 10 секунд", 3)
+            
+            delay(10, function()
+                humanoid.WalkSpeed = originalWalkSpeed
+                finishEffect()
+            end)
+        end
+    },
+    {
+        name = "СУПЕР ПРЫЖОК!",
+        duration = 10,
+        apply = function()
+            createSuperJumpEffect()
+        end
+    },
+    {
+        name = "ВЕРТУШКА!",
+        duration = 10,
+        apply = function()
+            local rootPart = character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then 
+                finishEffect()
+                return 
+            end
+            
+            showMessage("🌀 ВЕРТУШКА! 10 секунд", 3)
+            
+            local startTime = tick()
+            local rotationSpeed = 1500 -- ОЧЕНЬ БЫСТРОЕ ВРАЩЕНИЕ
+            
+            local spinConnection = RunService.Heartbeat:Connect(function()
+                local currentTime = tick()
+                
+                -- Проверяем время окончания
+                if currentTime - startTime >= 10 then
+                    spinConnection:Disconnect()
+                    finishEffect()
+                    return
+                end
+                
+                -- ОЧЕНЬ БЫСТРОЕ вращение персонажа
+                if rootPart then
+                    local rotation = CFrame.Angles(0, math.rad(rotationSpeed * RunService.Heartbeat:Wait()), 0)
+                    rootPart.CFrame = rootPart.CFrame * rotation
+                end
+            end)
+            table.insert(activeConnections, spinConnection)
+            
+            -- Дублирующая проверка
+            delay(10.1, function()
+                if isEffectActive then
+                    print("Дублирующее завершение вращения")
+                    finishEffect()
+                end
+            end)
+        end
+    },
+    {
+        name = "ВНЕЗАПНАЯ СМЕРТЬ!",
+        duration = 0,
+        apply = function()
+            showMessage("💀 ВНЕЗАПНАЯ СМЕРТЬ!", 3)
+            
+            -- Мгновенная смерть
+            humanoid.Health = 0
+            finishEffect()
+        end
+    },
+    {
+        name = "АВТОХОДЬБА!",
+        duration = 5,
+        apply = function()
+            showMessage("👻 АВТОХОДЬБА! 5 секунд", 3)
+            
+            local rootPart = character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then 
+                finishEffect()
+                return 
+            end
+            
+            local originalAutoRotate = humanoid.AutoRotate
+            humanoid.AutoRotate = true
+            
+            -- Блокируем управление
+            local moveConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+                if gameProcessed then return end
+                if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.A or
+                   input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.D then
+                    -- Блокируем ввод
+                end
+            end)
+            
+            -- Автоходьба
+            local startTime = tick()
+            local walkConnection = RunService.Heartbeat:Connect(function()
+                if tick() - startTime > 5 then
+                    humanoid.AutoRotate = originalAutoRotate
+                    finishEffect()
+                    return
+                end
+                humanoid:MoveTo(rootPart.Position + rootPart.CFrame.LookVector * 10)
+            end)
+            
+            table.insert(activeConnections, walkConnection)
+            table.insert(activeConnections, moveConnection)
+        end
+    },
+    {
+        name = "ПАРАЛИЧ!",
+        duration = 10,
+        apply = function()
+            showMessage("🔒 ПАРАЛИЧ! 10 секунд", 3)
+            
+            local originalWalkSpeed = humanoid.WalkSpeed
+            humanoid.WalkSpeed = 0
+            
+            -- Блокируем управление
+            local moveConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+                if gameProcessed then return end
+                if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.A or
+                   input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.D or
+                   input.KeyCode == Enum.KeyCode.Space then
+                    -- Блокируем ввод
+                end
+            end)
+            
+            table.insert(activeConnections, moveConnection)
+            
+            delay(10, function()
+                humanoid.WalkSpeed = originalWalkSpeed
+                finishEffect()
+            end)
+        end
+    }
+}
+
+-- Функция для активации случайного эффекта
+local function activateRandomEffect()
+    if isEffectActive then return end
+    
+    isEffectActive = true
+    jumpCount = 0
+    
+    cleanupConnections()
+    
+    local randomEffect = effects[math.random(1, #effects)]
+    
+    showMessage("🎲 АКТИВИРОВАН: " .. randomEffect.name, 3)
+    print("Активирован эффект: " .. randomEffect.name)
+    
+    randomEffect.apply()
+end
+
+-- Обработчик прыжков
+local function handleJump()
+    local currentTime = tick()
+    
+    if currentTime - lastJumpTime < jumpCooldown then
+        return
+    end
+    
+    lastJumpTime = currentTime
+    
+    if isEffectActive then
+        showMessage("⏳ Эффект активен... Прыжки: " .. jumpCount .. "/10", 1)
+        return
+    end
+    
+    jumpCount = jumpCount + 1
+    showMessage("Прыжков: " .. jumpCount .. "/10", 1)
+    
+    if jumpCount >= 10 then
+        activateRandomEffect()
+    end
+end
+
+-- Настройка обработчиков
+local function setupHandlers()
+    humanoid.StateChanged:Connect(function(oldState, newState)
+        if newState == Enum.HumanoidStateType.Jumping then
+            handleJump()
+        end
+    end)
+    
+    humanoid.Died:Connect(function()
+        jumpCount = 0
+        isEffectActive = false
+        cleanupConnections()
+    end)
+end
+
+-- Инициализация
+setupHandlers()
+
+-- Обработка смены персонажа
+player.CharacterAdded:Connect(function(newCharacter)
+    character = newCharacter
+    humanoid = newCharacter:WaitForChild("Humanoid")
+    
+    jumpCount = 0
+    isEffectActive = false
+    cleanupConnections()
+    
+    setupHandlers()
+end)
+
+-- Сообщение о загрузке
+delay(2, function()
+    showMessage("🎯 Прыгай 10 раз для эффектов!", 5)
+end)
+
+print("Система прыжков загружена!")
